@@ -1,0 +1,4 @@
+---
+defaultChannel: stable
+name: memcached-operator
+schema: olm.package

@@ -1,0 +1,7 @@
+schema: olm.channel
+package: memcached-operator
+name: stable
+entries:
+  - name: memcached-operator.v0.0.1
+  - name: memcached-operator.v0.0.2
+    replaces: memcached-operator.v0.0.1
