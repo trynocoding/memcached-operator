@@ -57,5 +57,5 @@ spec:
   provider:
     name: OLM Demo
     url: https://github.com/rune32bit
-  replaces: memcached-operator.v0.0.1
+  replaces: memcached-operator.v0.0.2
   version: 0.0.0

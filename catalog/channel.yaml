@@ -5,3 +5,5 @@ entries:
   - name: memcached-operator.v0.0.1
   - name: memcached-operator.v0.0.2
     replaces: memcached-operator.v0.0.1
+  - name: memcached-operator.v0.0.3
+    replaces: memcached-operator.v0.0.2

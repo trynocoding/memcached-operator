@@ -3,7 +3,7 @@
 # To re-generate a bundle for another specific version without changing the standard setup, you can:
 # - use the VERSION as arg of the bundle target (e.g make bundle VERSION=0.0.2)
 # - use environment variables to overwrite this value (e.g export VERSION=0.0.2)
-VERSION ?= 0.0.2
+VERSION ?= 0.0.3
 CHANNELS ?= stable
 DEFAULT_CHANNEL ?= stable
 
@@ -66,7 +66,7 @@ endif
 # scaffolded by default. However, you might want to replace it to use other
 # tools. (i.e. podman)
 CONTAINER_TOOL ?= docker
-CONTAINER_BUILD_ARGS ?=
+CONTAINER_BUILD_ARGS ?= --network=host --build-arg HTTP_PROXY=http://127.0.0.1:10808 --build-arg HTTPS_PROXY=http://127.0.0.1:10808 --build-arg http_proxy=http://127.0.0.1:10808 --build-arg https_proxy=http://127.0.0.1:10808
 
 # Setting SHELL to bash allows bash commands to be executed by recipes.
 # Options are set to exit when a recipe line exits non-zero or a piped command fails.

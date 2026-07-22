@@ -7,7 +7,7 @@ spec:
   displayName: Memcached Operator Demo
   grpcPodConfig:
     securityContextConfig: restricted
-  image: docker.io/rune32bit/memcached-operator-catalog:v0.0.1
+  image: docker.io/rune32bit/memcached-operator-catalog:v0.0.3
   publisher: rune32bit
   sourceType: grpc
   updateStrategy:
