@@ -21,6 +21,9 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"go.opentelemetry.io/otel/metric/noop"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	appsv1 "k8s.io/api/apps/v1"
 	"k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/types"
@@ -29,6 +32,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	cachev1alpha1 "github.com/example/memcached-operator/api/v1alpha1"
+	"github.com/example/memcached-operator/internal/telemetry"
 )
 
 var _ = Describe("Memcached Controller", func() {
@@ -68,10 +72,22 @@ var _ = Describe("Memcached Controller", func() {
 		})
 		It("should successfully reconcile the resource", func() {
 			By("Reconciling the created resource")
-			controllerReconciler := &MemcachedReconciler{
-				Client: k8sClient,
-				Scheme: k8sClient.Scheme(),
-			}
+			recorder := tracetest.NewSpanRecorder()
+			provider := sdktrace.NewTracerProvider(
+				sdktrace.WithSpanProcessor(recorder),
+				sdktrace.WithSampler(sdktrace.AlwaysSample()),
+			)
+			defer provider.Shutdown(ctx)
+			observability := telemetry.New(
+				provider.Tracer(telemetry.InstrumentationName),
+				noop.NewMeterProvider().Meter(telemetry.InstrumentationName),
+			)
+
+			controllerReconciler := NewMemcachedReconciler(
+				telemetry.InstrumentClient(k8sClient, observability),
+				k8sClient.Scheme(),
+				observability,
+			)
 
 			_, err := controllerReconciler.Reconcile(ctx, reconcile.Request{
 				NamespacedName: typeNamespacedName,
@@ -84,6 +100,12 @@ var _ = Describe("Memcached Controller", func() {
 			Expect(*deployment.Spec.Replicas).To(Equal(int32(3)))
 			Expect(deployment.Spec.Template.Spec.Containers[0].Image).To(Equal("memcached:1.6.38-alpine"))
 			Expect(deployment.Spec.Template.Spec.Containers[0].Command).To(Equal([]string{"memcached", "-m", "64", "-o", "modern", "-v"}))
+
+			spanNames := make([]string, 0, len(recorder.Ended()))
+			for _, span := range recorder.Ended() {
+				spanNames = append(spanNames, span.Name())
+			}
+			Expect(spanNames).To(ConsistOf("memcached.reconcile", "k8s.client.get", "k8s.client.get", "k8s.client.create"))
 		})
 	})
 })

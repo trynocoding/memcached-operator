@@ -17,10 +17,12 @@ limitations under the License.
 package main
 
 import (
+	"context"
 	"crypto/tls"
 	"flag"
 	"os"
 	"path/filepath"
+	"time"
 
 	// Import all Kubernetes client auth plugins (e.g. Azure, GCP, OIDC, etc.)
 	// to ensure that exec-entrypoint and run can make use of them.
@@ -39,6 +41,7 @@ import (
 
 	cachev1alpha1 "github.com/example/memcached-operator/api/v1alpha1"
 	"github.com/example/memcached-operator/internal/controller"
+	"github.com/example/memcached-operator/internal/telemetry"
 	// +kubebuilder:scaffold:imports
 )
 
@@ -88,6 +91,22 @@ func main() {
 	flag.Parse()
 
 	ctrl.SetLogger(zap.New(zap.UseFlagOptions(&opts)))
+
+	shutdownTelemetry, err := telemetry.Setup(context.Background(), telemetry.ConfigFromEnvironment())
+	if err != nil {
+		// Observability must not become a control-plane dependency. Keep the
+		// operator running with the API's no-op providers if configuration is
+		// invalid or an optional exporter cannot be initialized.
+		setupLog.Error(err, "OpenTelemetry setup failed; continuing without export")
+		shutdownTelemetry = func(context.Context) error { return nil }
+	}
+	defer func() {
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := shutdownTelemetry(shutdownCtx); err != nil {
+			setupLog.Error(err, "OpenTelemetry shutdown failed")
+		}
+	}()
 
 	// if the enable-http2 flag is false (the default), http/2 should be disabled
 	// due to its vulnerabilities. More specifically, disabling http/2 will
@@ -202,10 +221,13 @@ func main() {
 		os.Exit(1)
 	}
 
-	if err := (&controller.MemcachedReconciler{
-		Client: mgr.GetClient(),
-		Scheme: mgr.GetScheme(),
-	}).SetupWithManager(mgr); err != nil {
+	observability := telemetry.New(nil, nil)
+	reconciler := controller.NewMemcachedReconciler(
+		telemetry.InstrumentClient(mgr.GetClient(), observability),
+		mgr.GetScheme(),
+		observability,
+	)
+	if err := reconciler.SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "unable to create controller", "controller", "Memcached")
 		os.Exit(1)
 	}

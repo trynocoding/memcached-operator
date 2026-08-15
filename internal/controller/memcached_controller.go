@@ -34,12 +34,28 @@ import (
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
 	cachev1alpha1 "github.com/example/memcached-operator/api/v1alpha1"
+	"github.com/example/memcached-operator/internal/telemetry"
 )
 
 // MemcachedReconciler reconciles a Memcached object
 type MemcachedReconciler struct {
 	client.Client
-	Scheme *runtime.Scheme
+	Scheme        *runtime.Scheme
+	Observability telemetry.ReconcileObserver
+}
+
+// NewMemcachedReconciler assembles the controller's dependencies once at the
+// composition boundary. Reconcile itself does not need a nil fallback or
+// knowledge of how the observation implementation is constructed.
+func NewMemcachedReconciler(k8sClient client.Client, scheme *runtime.Scheme, observability telemetry.ReconcileObserver) *MemcachedReconciler {
+	if observability == nil {
+		observability = telemetry.New(nil, nil)
+	}
+	return &MemcachedReconciler{
+		Client:        k8sClient,
+		Scheme:        scheme,
+		Observability: observability,
+	}
 }
 
 // +kubebuilder:rbac:groups=cache.example.com,resources=memcacheds,verbs=get;list;watch;create;update;patch;delete
@@ -53,17 +69,26 @@ type MemcachedReconciler struct {
 //
 // For more details, check Reconcile and its Result here:
 // - https://pkg.go.dev/sigs.k8s.io/controller-runtime@v0.21.0/pkg/reconcile
-func (r *MemcachedReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
+func (r *MemcachedReconciler) Reconcile(ctx context.Context, req ctrl.Request) (result ctrl.Result, reconcileErr error) {
 	log := logf.FromContext(ctx)
+	ctx, observation := r.Observability.StartReconcile(ctx, req.Namespace, req.Name)
+	defer func() { observation.End(reconcileErr) }()
 
 	memcached := &cachev1alpha1.Memcached{}
-	if err := r.Get(ctx, req.NamespacedName, memcached); err != nil {
-		return ctrl.Result{}, client.IgnoreNotFound(err)
+	err := r.Get(ctx, req.NamespacedName, memcached)
+	if err != nil {
+		if apierrors.IsNotFound(err) {
+			observation.MemcachedNotFound()
+			return ctrl.Result{}, nil
+		}
+		return ctrl.Result{}, err
 	}
+	observation.SetRequestedReplicas(memcached.Spec.Size)
 
 	deployment := &appsv1.Deployment{}
 	deploymentName := types.NamespacedName{Name: memcached.Name, Namespace: memcached.Namespace}
-	if err := r.Get(ctx, deploymentName, deployment); err != nil {
+	err = r.Get(ctx, deploymentName, deployment)
+	if err != nil {
 		if !apierrors.IsNotFound(err) {
 			return ctrl.Result{}, err
 		}
@@ -72,35 +97,43 @@ func (r *MemcachedReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 		if err := ctrl.SetControllerReference(memcached, deployment, r.Scheme); err != nil {
 			return ctrl.Result{}, err
 		}
-		if err := r.Create(ctx, deployment); err != nil {
+
+		err = r.Create(ctx, deployment)
+		if err != nil {
 			return ctrl.Result{}, err
 		}
+		observation.DeploymentCreated()
 		log.Info("created Memcached deployment", "deployment", deploymentName)
 		return ctrl.Result{Requeue: true}, nil
 	}
 
 	if deployment.Spec.Replicas == nil || *deployment.Spec.Replicas != memcached.Spec.Size {
 		deployment.Spec.Replicas = ptr.To(memcached.Spec.Size)
-		if err := r.Update(ctx, deployment); err != nil {
+		err = r.Update(ctx, deployment)
+		if err != nil {
 			return ctrl.Result{}, err
 		}
+		observation.DeploymentScaled(memcached.Spec.Size)
 		log.Info("updated Memcached deployment size", "size", memcached.Spec.Size)
 	}
 
 	pods := &corev1.PodList{}
-	if err := r.List(ctx, pods,
+	err = r.List(ctx, pods,
 		client.InNamespace(memcached.Namespace),
 		client.MatchingLabels(labelsForMemcached(memcached.Name)),
-	); err != nil {
+	)
+	if err != nil {
 		return ctrl.Result{}, err
 	}
 
 	podNames := getPodNames(pods.Items)
 	if !reflect.DeepEqual(podNames, memcached.Status.Nodes) {
 		memcached.Status.Nodes = podNames
-		if err := r.Status().Update(ctx, memcached); err != nil {
+		err = r.Status().Update(ctx, memcached)
+		if err != nil {
 			return ctrl.Result{}, err
 		}
+		observation.StatusNodesUpdated(len(podNames))
 	}
 
 	return ctrl.Result{RequeueAfter: 10 * time.Second}, nil

@@ -16,6 +16,8 @@ kubectl apply -n memcached-demo -f config/samples/cache_v1alpha1_memcached.yaml
 
 完整的镜像制作、OLM 部署、升级验证、组件分工和 Kubebuilder Operator 迁移清单见 [docs/olm-demo-guide.md](docs/olm-demo-guide.md)。
 
+OpenTelemetry 的 Trace、业务 Metrics、Collector、Jaeger 和 Kubernetes 验证见 [docs/opentelemetry-guide.md](docs/opentelemetry-guide.md)。
+
 ## 发布镜像
 
 - Operator：`docker.io/rune32bit/memcached-operator:v0.0.1`、`v0.0.2`
