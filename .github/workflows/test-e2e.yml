@@ -17,9 +17,9 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - name: Install the latest version of kind
+      - name: Install Kind
         run: |
-          curl -Lo ./kind https://kind.sigs.k8s.io/dl/latest/kind-linux-amd64
+          curl -Lo ./kind https://kind.sigs.k8s.io/dl/v0.32.0/kind-linux-amd64
           chmod +x ./kind
           sudo mv ./kind /usr/local/bin/kind
 
@@ -28,5 +28,12 @@ jobs:
 
       - name: Running Test e2e
         run: |
-          go mod tidy
-          make test-e2e
+          GOFLAGS=-mod=readonly make test-e2e
+
+      - name: Upload E2E reports and diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: memcached-operator-e2e
+          path: artifacts/e2e
+          if-no-files-found: warn
